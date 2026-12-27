@@ -6,20 +6,20 @@ import { mapLimit, ProviderError, type Provider, type ProviderContext } from './
 const exec = promisify(execFile);
 
 const sharedFields = `
-    title updatedAt
+    title url updatedAt
+    assignees(first: 50) { nodes { login } }
     labels(first: 100) { nodes { name } }`;
 export const githubQuery = `query SubscriptionGitHubItem($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) { issueOrPullRequest(number: $number) {
     __typename
     ... on Issue {
       ${sharedFields}
-      issueState: state
+      issueState: state stateReason
       comments(last: 1) { totalCount nodes { updatedAt author { login } bodyText url } }
     }
     ... on PullRequest {
       ${sharedFields}
-      state isDraft headRefOid reviewDecision
-      assignees(first: 50) { nodes { login } }
+      state isDraft headRefOid reviewDecision mergeable
       comments(last: 1) { totalCount nodes { updatedAt author { login } } }
       reviews(last: 1) { totalCount nodes { state submittedAt author { login } } }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -29,17 +29,19 @@ export const githubQuery = `query SubscriptionGitHubItem($owner: String!, $repo:
 const commentSchema = z.object({ updatedAt: z.string(), author: z.object({ login: z.string() }).nullable() });
 const commentsSchema = z.object({ totalCount: z.number(), nodes: z.array(commentSchema) });
 const itemSchema = z.object({
-  title: z.string(), updatedAt: z.string(),
+  title: z.string(), url: z.string().url(), updatedAt: z.string(),
+  assignees: z.object({ nodes: z.array(z.object({ login: z.string() })) }),
   labels: z.object({ nodes: z.array(z.object({ name: z.string() })) }),
   comments: commentsSchema,
 });
 const issueSchema = itemSchema.extend({
-  __typename: z.literal('Issue'), issueState: z.string(),
+  __typename: z.literal('Issue'), issueState: z.string(), stateReason: z.string().nullable(),
   comments: commentsSchema.extend({ nodes: z.array(commentSchema.extend({ bodyText: z.string(), url: z.string().url() })) }),
 });
 const prSchema = itemSchema.extend({
   __typename: z.literal('PullRequest'), state: z.string(), isDraft: z.boolean(), headRefOid: z.string(), reviewDecision: z.string().nullable(),
-  assignees: z.object({ nodes: z.array(z.object({ login: z.string() })) }),
+  // A value GitHub adds later must not fail the batch; unknown keeps the last known result.
+  mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']).catch('UNKNOWN'),
   reviews: z.object({ totalCount: z.number(), nodes: z.array(z.object({ state: z.string(), submittedAt: z.string().nullable(), author: z.object({ login: z.string() }).nullable() })) }),
   commits: z.object({ nodes: z.array(z.object({ commit: z.object({ statusCheckRollup: z.object({ state: z.string() }).nullable() }) })) }),
 });
@@ -55,32 +57,33 @@ export function githubRepositoryFromRemote(remote: string | null): string {
 /** True when the input needs a default repository to resolve (bare `123` or `#123`). */
 export const isBareNumber = (raw: string) => /^#?[1-9]\d*$/.test(raw.trim());
 
-function toSnapshot(id: string, item: z.infer<typeof githubItemSchema>): Snapshot {
-  const [repo, number] = id.split('#');
+export function toSnapshot(item: z.infer<typeof githubItemSchema>): Snapshot {
   const comment = item.comments.nodes[0];
   const author = comment?.author?.login ?? 'unknown';
   const comments = `${item.comments.totalCount}${comment ? ` (latest by ${author} at ${comment.updatedAt})` : ''}`;
   const labels = item.labels.nodes.map(x => x.name).sort().join(', ');
-  const shared = { title: item.title, updatedAt: item.updatedAt };
+  const assignees = item.assignees.nodes.map(x => x.login).sort().join(', ');
+  const shared = { title: item.title, url: item.url, updatedAt: item.updatedAt };
   if (item.__typename === 'Issue') {
     const latest = item.comments.nodes[0];
     return {
-      ...shared, url: `https://github.com/${repo}/issues/${number}`, state: item.issueState.toLowerCase(),
-      fields: { comments, labels },
+      ...shared, state: item.issueState.toLowerCase(),
+      fields: { 'state reason': item.stateReason?.toLowerCase().replaceAll('_', ' ') ?? '', comments, assignees, labels },
       latestComment: latest && { author, text: latest.bodyText, url: latest.url },
     };
   }
   const review = item.reviews.nodes[0];
   return {
-    ...shared, url: `https://github.com/${repo}/pull/${number}`,
+    ...shared,
     state: item.state === 'OPEN' && item.isDraft ? 'draft' : item.state.toLowerCase(),
+    mergeability: item.state === 'OPEN' ? item.mergeable : undefined,
     fields: {
       commit: item.headRefOid.slice(0, 12),
       comments,
       reviews: `${item.reviews.totalCount}${review ? ` (${review.author?.login ?? 'unknown'}: ${review.state.toLowerCase()} at ${review.submittedAt ?? 'pending'})` : ''}`,
       'review decision': item.reviewDecision?.toLowerCase() ?? '',
       checks: item.commits.nodes[0]?.commit.statusCheckRollup?.state.toLowerCase() ?? '',
-      assignees: item.assignees.nodes.map(x => x.login).sort().join(', '),
+      assignees,
       labels,
     },
   };
@@ -102,7 +105,7 @@ async function fetchOne(id: string, { signal }: ProviderContext): Promise<Snapsh
   const parsed = envelope.parse(raw);
   const item = parsed.data?.repository?.issueOrPullRequest;
   if (parsed.errors?.length || !item) throw new ProviderError('GitHub query failed; check issue or pull request access and gh authentication.');
-  return toSnapshot(id, item);
+  return toSnapshot(item);
 }
 
 export const github: Provider = {
