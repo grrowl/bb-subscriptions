@@ -18,7 +18,7 @@ export const githubQuery = `query SubscriptionGitHubItem($owner: String!, $repo:
     }
     ... on PullRequest {
       ${sharedFields}
-      state isDraft headRefOid reviewDecision
+      state isDraft headRefOid reviewDecision mergeable
       assignees(first: 50) { nodes { login } }
       comments(last: 1) { totalCount nodes { updatedAt author { login } } }
       reviews(last: 1) { totalCount nodes { state submittedAt author { login } } }
@@ -39,6 +39,7 @@ const issueSchema = itemSchema.extend({
 });
 const prSchema = itemSchema.extend({
   __typename: z.literal('PullRequest'), state: z.string(), isDraft: z.boolean(), headRefOid: z.string(), reviewDecision: z.string().nullable(),
+  mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
   assignees: z.object({ nodes: z.array(z.object({ login: z.string() })) }),
   reviews: z.object({ totalCount: z.number(), nodes: z.array(z.object({ state: z.string(), submittedAt: z.string().nullable(), author: z.object({ login: z.string() }).nullable() })) }),
   commits: z.object({ nodes: z.array(z.object({ commit: z.object({ statusCheckRollup: z.object({ state: z.string() }).nullable() }) })) }),
@@ -55,7 +56,7 @@ export function githubRepositoryFromRemote(remote: string | null): string {
 /** True when the input needs a default repository to resolve (bare `123` or `#123`). */
 export const isBareNumber = (raw: string) => /^#?[1-9]\d*$/.test(raw.trim());
 
-function toSnapshot(id: string, item: z.infer<typeof githubItemSchema>): Snapshot {
+export function toSnapshot(id: string, item: z.infer<typeof githubItemSchema>): Snapshot {
   const [repo, number] = id.split('#');
   const comment = item.comments.nodes[0];
   const author = comment?.author?.login ?? 'unknown';
@@ -74,6 +75,7 @@ function toSnapshot(id: string, item: z.infer<typeof githubItemSchema>): Snapsho
   return {
     ...shared, url: `https://github.com/${repo}/pull/${number}`,
     state: item.state === 'OPEN' && item.isDraft ? 'draft' : item.state.toLowerCase(),
+    mergeability: item.state === 'OPEN' ? item.mergeable : undefined,
     fields: {
       commit: item.headRefOid.slice(0, 12),
       comments,
