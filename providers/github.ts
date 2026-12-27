@@ -40,7 +40,8 @@ const issueSchema = itemSchema.extend({
 });
 const prSchema = itemSchema.extend({
   __typename: z.literal('PullRequest'), state: z.string(), isDraft: z.boolean(), headRefOid: z.string(), reviewDecision: z.string().nullable(),
-  mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
+  // A value GitHub adds later must not fail the batch; unknown keeps the last known result.
+  mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']).catch('UNKNOWN'),
   reviews: z.object({ totalCount: z.number(), nodes: z.array(z.object({ state: z.string(), submittedAt: z.string().nullable(), author: z.object({ login: z.string() }).nullable() })) }),
   commits: z.object({ nodes: z.array(z.object({ commit: z.object({ statusCheckRollup: z.object({ state: z.string() }).nullable() }) })) }),
 });

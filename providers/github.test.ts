@@ -31,7 +31,7 @@ describe('GitHub mergeability', () => {
       expect(await read(pr('CONFLICTING', state))).toMatchObject({ state: state.toLowerCase(), mergeability: undefined });
     }
   });
-  it('rejects an invalid mergeability response instead of recording a false resolution', async () => {
-    await expect(read(pr('BLOCKED'))).rejects.toThrow('Invalid option');
+  it('reads an unrecognised mergeability as unknown, so one pull request cannot fail the batch', async () => {
+    expect(await read(pr('BLOCKED'))).toMatchObject({ state: 'open', mergeability: 'UNKNOWN' });
   });
 });
