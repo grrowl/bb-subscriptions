@@ -23,7 +23,8 @@ export function describe(id: string, before: Snapshot, after: Snapshot): string 
   }
   if (before.title !== after.title) changes.push('title updated');
   for (const key of new Set([...Object.keys(before.fields), ...Object.keys(after.fields)])) {
-    if (before.fields[key] === after.fields[key]) continue;
+    // An empty field the stored baseline predates is not a change.
+    if ((before.fields[key] ?? '') === (after.fields[key] ?? '')) continue;
     if (key === 'comments' && after.latestComment) {
       const { author, text, url } = after.latestComment;
       const excerpt = clean(text).trim();

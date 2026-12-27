@@ -6,7 +6,7 @@ vi.mock('node:child_process', async () => {
   return { execFile: Object.assign(vi.fn(), { [promisify.custom]: exec }) };
 });
 const pr = (mergeable: string, state = 'OPEN', isDraft = false) => ({
-  __typename: 'PullRequest', title: 'Example', state, isDraft, updatedAt: '2026-01-01', headRefOid: 'abcdef123456', reviewDecision: null as string | null, mergeable,
+  __typename: 'PullRequest', title: 'Example', url: 'https://github.com/o/r/pull/1', state, isDraft, updatedAt: '2026-01-01', headRefOid: 'abcdef123456', reviewDecision: null as string | null, mergeable,
   assignees: { nodes: [] }, labels: { nodes: [] }, comments: { totalCount: 0, nodes: [] },
   reviews: { totalCount: 0, nodes: [] }, commits: { nodes: [] },
 });

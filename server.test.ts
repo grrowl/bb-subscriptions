@@ -23,8 +23,8 @@ async function due(h: ReturnType<typeof host>) { const current: any = await h.ha
 const sentText = (h: ReturnType<typeof host>, n = 0) => (h.harness.inspection.sdk.callsTo('threads.send')[n][0] as any).input[0].text as string;
 const input = { threadId: 't1', platform: 'github', ids: ['o/r#1'] };
 const db = (h: ReturnType<typeof host>) => h.bb.storage.database();
-const pr = (mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN') => toSnapshot('o/r#1', {
-  __typename: 'PullRequest',
+const pr = (mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN') => toSnapshot({
+  __typename: 'PullRequest', url: 'https://github.com/o/r/pull/1',
   title: 'Example', state: 'OPEN', isDraft: false, updatedAt: '2026-01-01', headRefOid: 'abcdef123456', reviewDecision: null, mergeable,
   assignees: { nodes: [] }, labels: { nodes: [] }, comments: { totalCount: 0, nodes: [] },
   reviews: { totalCount: 0, nodes: [] }, commits: { nodes: [] },
